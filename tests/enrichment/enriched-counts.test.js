@@ -1,16 +1,14 @@
 /**
  * Enriched Record Counts Invariant Test
  *
- * The canonical Zasqua export has 78,271 entities, 106,509
- * descriptions, and 6,705 places (verified 2026-04-21 against a
- * fresh B2 pull that carries `modified_at`, normalised
- * `date_expression`, and the entity cleanup pass that produced the
- * +11 active-entity delta from the merge/reclassify/wipe/split
- * work). Any enrichment step that drops records silently is a data-
- * quality bug; any step that invents records is worse. This test
- * locks the counts: the files under `assets/hugo-data/` must match
- * the canonical totals — or, in DEV_MODE,
- * `min(canonical, DEV_LIMIT)`.
+ * Any enrichment step that drops records silently is a data-quality
+ * bug; any step that invents records is worse. This test holds the
+ * files under `assets/hugo-data/` to the export they were built from:
+ * as many descriptions, entities and places as `exports/descriptions.json`,
+ * `exports/entities.json` and `exports/places.json` hold — or, in
+ * DEV_MODE, `min(export count, DEV_LIMIT)`. The counts come from the
+ * export, not from constants, because Fisqua's export grows with every
+ * publish.
  *
  * Descriptions are sharded by a fixed record count so no individual
  * file busts V8's 512 MiB string limit; the test sums across
@@ -20,9 +18,10 @@
  * This test lives in the instance and reads from `assets/hugo-data/`
  * relative to the instance root (process.cwd() when run with `npm test`
  * from the instance/ directory). Tests skip cleanly when hugo-data is
- * absent so a run without a prior build/enrichment does not hard-fail.
+ * absent so a run without a prior build/enrichment does not hard-fail,
+ * and when the export it was built from is no longer in `exports/`.
  *
- * @version v2.0.0
+ * @version v1.3.1
  */
 
 import { describe, it, expect } from 'vitest';
@@ -30,13 +29,21 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const DIR = path.resolve(process.cwd(), 'assets/hugo-data');
-const DATA_PRESENT = fs.existsSync(DIR);
+const EXPORTS = path.resolve(process.cwd(), 'exports');
+
+// The record count of each export file, or null when the file is absent.
+function exportCount(name) {
+  const file = path.join(EXPORTS, `${name}.json`);
+  if (!fs.existsSync(file)) return null;
+  return JSON.parse(fs.readFileSync(file, 'utf8')).length;
+}
 
 const CANONICAL = {
-  descriptions: 106509,
-  entities: 78271,
-  places: 6705,
+  descriptions: exportCount('descriptions'),
+  entities: exportCount('entities'),
+  places: exportCount('places'),
 };
+const DATA_PRESENT = fs.existsSync(DIR) && Object.values(CANONICAL).every(n => n !== null);
 
 function expectedLen(canonical) {
   const limit = process.env.DEV_LIMIT ? Number(process.env.DEV_LIMIT) : Infinity;
@@ -54,7 +61,7 @@ function sumShards(dir) {
 }
 
 describe('enriched record counts invariant', () => {
-  it.skipIf(!DATA_PRESENT)('descriptions shards sum to 106,509 (or DEV_LIMIT)', () => {
+  it.skipIf(!DATA_PRESENT)('descriptions shards sum to the export count (or DEV_LIMIT)', () => {
     const shardsDir = path.join(DIR, 'descriptions');
     if (!fs.existsSync(shardsDir)) {
       console.log('SKIP: assets/hugo-data/descriptions/ not present — run enrichment first');
@@ -74,7 +81,7 @@ describe('enriched record counts invariant', () => {
   });
 
   for (const key of ['entities', 'places']) {
-    it.skipIf(!DATA_PRESENT)(`${key}.json length matches ${CANONICAL[key]} (or DEV_LIMIT)`, () => {
+    it.skipIf(!DATA_PRESENT)(`${key}.json length matches the export count (or DEV_LIMIT)`, () => {
       const file = path.join(DIR, `${key}.json`);
       if (!fs.existsSync(file)) {
         console.log(`SKIP: assets/hugo-data/${key}.json not present — run enrichment first`);
