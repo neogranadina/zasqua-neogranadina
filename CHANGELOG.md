@@ -2,6 +2,17 @@
 
 All notable changes to Zasqua — the Neogranadina archive at [zasqua.org](https://zasqua.org) — are documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). This is the **instance** changelog (the deployed site); the publishing engine has its own changelog at [`@ucsb-ampl/zasqua`](https://github.com/UCSB-AMPLab/zasqua).
 
+## [1.3.1] — 2026-12-17
+
+Updated to the Zasqua engine 1.7.0. The external identifiers on entity and place pages come from the resources named in the export Fisqua publishes.
+
+### Changed
+
+- **Updated to the Zasqua engine 1.7.0** (from 1.6.0), with Hugo 0.169.0 and Tailwind CSS 4.3.5, pinned in `package.json`. See the [engine changelog](https://github.com/UCSB-AMPLab/zasqua/blob/main/CHANGELOG.md).
+- **External identifiers come from the export's list of resources.** Entity and place pages show the identifiers for the resources named in the `authority_sources` of the `vocabulary.json` Fisqua publishes. DBE identifiers are linked again, to the biographies of the Real Academia de la Historia at historia-hispanica.rah.es. VIAF, TGN and WHG identifiers are linked as before, and HGIS identifiers are still shown without a link.
+- **The record-count test compares the built files with the export they were built from,** instead of with the counts of the April 2026 export.
+- **Tests run in at most two worker processes.**
+
 ## [1.3.0] — 2026-11-09
 
 The cutover to Fisqua. The site is built from the export that Fisqua publishes, on the Zasqua engine 1.6.0. Repository pages, the home cards and the colophon's citation, license and contact come from the records Fisqua publishes, and the addresses retired with the new codes redirect to the current ones.

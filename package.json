@@ -1,6 +1,6 @@
 {
   "name": "zasqua-neogranadina",
-  "version": "1.2.1",
+  "version": "1.3.1",
   "description": "Zasqua: open-source archival platform for hosting and discovering digitized historical documents.",
   "private": true,
   "scripts": {
@@ -36,13 +36,13 @@
     "url": "https://github.com/neogranadina/zasqua-neogranadina/issues"
   },
   "dependencies": {
-    "@tailwindcss/cli": "4.2.2",
-    "@ucsb-ampl/zasqua": "^1.6.0",
+    "@tailwindcss/cli": "4.3.5",
+    "@ucsb-ampl/zasqua": "^1.7.0",
     "graphology": "^0.26.0",
     "graphology-layout-forceatlas2": "^0.10.1",
-    "hugo-extended": "0.160.1",
-    "pagefind": "^1.5.2",
-    "tailwindcss": "4.2.2"
+    "hugo-extended": "0.169.0",
+    "pagefind": "^1.6.0",
+    "tailwindcss": "4.3.5"
   },
   "devDependencies": {
     "vitest": "^2.1.0"
