@@ -17,9 +17,11 @@
  *
  * This test lives in the instance and reads from `assets/hugo-data/`
  * relative to the instance root (process.cwd() when run with `npm test`
- * from the instance/ directory). Tests skip cleanly when hugo-data is
- * absent so a run without a prior build/enrichment does not hard-fail,
- * and when the export it was built from is no longer in `exports/`.
+ * from the instance/ directory). Each check is skipped when
+ * `assets/hugo-data/` is absent (no build yet) or when its own export
+ * file is absent; once both are there, a missing or short built file
+ * fails. DEV_LIMIT caps the expected count as the engine caps its
+ * output: a positive number caps it, 0 or an unset variable does not.
  *
  * @version v1.3.1
  */
@@ -30,65 +32,53 @@ import path from 'node:path';
 
 const DIR = path.resolve(process.cwd(), 'assets/hugo-data');
 const EXPORTS = path.resolve(process.cwd(), 'exports');
+const BUILT = fs.existsSync(DIR);
 
-// The record count of each export file, or null when the file is absent.
-function exportCount(name) {
-  const file = path.join(EXPORTS, `${name}.json`);
-  if (!fs.existsSync(file)) return null;
-  return JSON.parse(fs.readFileSync(file, 'utf8')).length;
+function exportFile(name) {
+  return path.join(EXPORTS, `${name}.json`);
 }
 
-const CANONICAL = {
-  descriptions: exportCount('descriptions'),
-  entities: exportCount('entities'),
-  places: exportCount('places'),
-};
-const DATA_PRESENT = fs.existsSync(DIR) && Object.values(CANONICAL).every(n => n !== null);
+// The record count of an export file, read when the check runs, so a
+// malformed export fails that check instead of the whole file.
+function exportCount(name) {
+  return JSON.parse(fs.readFileSync(exportFile(name), 'utf8')).length;
+}
 
-function expectedLen(canonical) {
-  const limit = process.env.DEV_LIMIT ? Number(process.env.DEV_LIMIT) : Infinity;
-  return Math.min(canonical, limit);
+// The engine caps its output only for a positive DEV_LIMIT.
+function expectedLen(count) {
+  const limit = Number(process.env.DEV_LIMIT);
+  return limit > 0 ? Math.min(count, limit) : count;
+}
+
+function readJson(file) {
+  expect(fs.existsSync(file), `${path.relative(process.cwd(), file)} was not built`).toBe(true);
+  return JSON.parse(fs.readFileSync(file, 'utf8'));
 }
 
 function sumShards(dir) {
-  const files = fs.readdirSync(dir).filter(f => f.endsWith('.json'));
+  expect(fs.existsSync(dir), `${path.relative(process.cwd(), dir)} was not built`).toBe(true);
   let total = 0;
-  for (const file of files) {
-    const records = JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8'));
-    total += records.length;
+  for (const file of fs.readdirSync(dir).filter(f => f.endsWith('.json'))) {
+    total += JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8')).length;
   }
   return total;
 }
 
+const skip = (name) => !BUILT || !fs.existsSync(exportFile(name));
+
 describe('enriched record counts invariant', () => {
-  it.skipIf(!DATA_PRESENT)('descriptions shards sum to the export count (or DEV_LIMIT)', () => {
-    const shardsDir = path.join(DIR, 'descriptions');
-    if (!fs.existsSync(shardsDir)) {
-      console.log('SKIP: assets/hugo-data/descriptions/ not present — run enrichment first');
-      return;
-    }
-    expect(sumShards(shardsDir)).toBe(expectedLen(CANONICAL.descriptions));
+  it.skipIf(skip('descriptions'))('descriptions shards sum to the export count (or DEV_LIMIT)', () => {
+    expect(sumShards(path.join(DIR, 'descriptions'))).toBe(expectedLen(exportCount('descriptions')));
   });
 
-  it.skipIf(!DATA_PRESENT)('descriptions-index.json covers every reference_code', () => {
-    const indexFile = path.join(DIR, 'descriptions-index.json');
-    if (!fs.existsSync(indexFile)) {
-      console.log('SKIP: assets/hugo-data/descriptions-index.json not present — run enrichment first');
-      return;
-    }
-    const index = JSON.parse(fs.readFileSync(indexFile, 'utf8'));
-    expect(Object.keys(index).length).toBe(expectedLen(CANONICAL.descriptions));
+  it.skipIf(skip('descriptions'))('descriptions-index.json covers every reference_code', () => {
+    const index = readJson(path.join(DIR, 'descriptions-index.json'));
+    expect(Object.keys(index).length).toBe(expectedLen(exportCount('descriptions')));
   });
 
   for (const key of ['entities', 'places']) {
-    it.skipIf(!DATA_PRESENT)(`${key}.json length matches the export count (or DEV_LIMIT)`, () => {
-      const file = path.join(DIR, `${key}.json`);
-      if (!fs.existsSync(file)) {
-        console.log(`SKIP: assets/hugo-data/${key}.json not present — run enrichment first`);
-        return;
-      }
-      const records = JSON.parse(fs.readFileSync(file, 'utf8'));
-      expect(records.length).toBe(expectedLen(CANONICAL[key]));
+    it.skipIf(skip(key))(`${key}.json length matches the export count (or DEV_LIMIT)`, () => {
+      expect(readJson(path.join(DIR, `${key}.json`)).length).toBe(expectedLen(exportCount(key)));
     });
   }
 });
