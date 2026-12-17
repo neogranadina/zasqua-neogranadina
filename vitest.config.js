@@ -16,7 +16,7 @@
  * from this directory, which is the expected invocation path
  * (`zasqua test` or `vitest run` from `instance/`).
  *
- * @version v1.0.0
+ * @version v1.3.1
  */
 
 import { defineConfig } from 'vitest/config';
@@ -26,5 +26,9 @@ export default defineConfig({
     include: ['tests/**/*.test.js'],
     environment: 'node',
     testTimeout: 10000,
+    // Two worker processes at most, so the suite's memory stays bounded on
+    // a machine that runs other work beside it.
+    pool: 'forks',
+    poolOptions: { forks: { maxForks: 2, minForks: 1 } },
   },
 });
