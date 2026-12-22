@@ -2,6 +2,18 @@
 
 All notable changes to Zasqua — the Neogranadina archive at [zasqua.org](https://zasqua.org) — are documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). This is the **instance** changelog (the deployed site); the publishing engine has its own changelog at [`@ucsb-ampl/zasqua`](https://github.com/UCSB-AMPLab/zasqua).
 
+## [1.3.2] — 2026-12-22
+
+Updated to the Zasqua engine 1.7.1, which fixes the place pages on which no descriptions were listed.
+
+### Fixed
+
+- **Descriptions on place pages.** Since 1.3.0, no description was listed on the page of a place linked to any description dated to a day or a month, such as the page of Soata: only "Cargando..." was shown. The descriptions are listed again.
+
+### Changed
+
+- **Updated to the Zasqua engine 1.7.1** (from 1.7.0). See the [engine changelog](https://github.com/UCSB-AMPLab/zasqua/blob/main/CHANGELOG.md).
+
 ## [1.3.1] — 2026-12-17
 
 Updated to the Zasqua engine 1.7.0. The external identifiers on entity and place pages come from the resources named in the export Fisqua publishes.
