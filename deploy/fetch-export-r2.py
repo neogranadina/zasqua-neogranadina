@@ -17,16 +17,17 @@ index lists the fonds; no field is dropped or rewritten. The five other
 files (`entities`, `places`, `repositories`, `entity_links`, `place_links`)
 are copied across as they are, after a check that each is a JSON array.
 
-Two more files are optional: `publisher.json` (the publishing institution)
+Three more files are optional: `publisher.json` (the publishing institution)
 and `vocabulary.json` (labels for entity and place types, roles and
-authority sources). Each is one JSON object, not an array. An export
-written to data contract 1.0 has neither, and the build then renders
-without them; when one is absent, a copy left in `exports/` by an earlier
-run is removed, so the build never reads a stale publisher.
+authority sources), each one JSON object, and `description_links.json`
+(pairs of related descriptions), a JSON array. An export written to data
+contract 1.0 has none of them, and the build then renders without them;
+when one is absent, a copy left in `exports/` by an earlier run is removed,
+so the build never reads a stale file.
 
 The script stops with a non-zero exit status, before the build starts, when
 a file the index lists is missing, when any array file is not a JSON array,
-when an optional file is present but is not a JSON object, or when two fonds
+when an optional file is present but is not of its JSON type, or when two fonds
 files carry a description with the same `id`. A partial or
 inconsistent export would otherwise build a site with missing pages.
 
@@ -44,13 +45,14 @@ Practical details:
     <fonds>.json`); the script strips the prefix when reading a local
     directory.
   - Each count is printed on one line: `fetch-export <file> records=<N>`;
-    an optional file prints `fields=<N>` when present and `absent` when not.
+    an optional file that is an object prints `fields=<N>`, and any optional
+    file that is not in the export prints `absent`.
 
 Usage:
     python3 deploy/fetch-export-r2.py [--bucket zasqua-export]
         [--prefix neogranadina] [--output-dir exports] [--source-dir DIR]
 
-Version: v1.3.0
+Version: v1.4.0
 """
 
 import argparse
@@ -69,6 +71,9 @@ SINGLE_FILES = [
 OPTIONAL_OBJECT_FILES = [
     "publisher.json",
     "vocabulary.json",
+]
+OPTIONAL_ARRAY_FILES = [
+    "description_links.json",
 ]
 INDEX_NAME = "descriptions-index.json"
 
@@ -222,7 +227,7 @@ def fetch_single_files(source, prefix, output_dir):
 
 
 def fetch_optional_files(source, prefix, output_dir):
-    for name in OPTIONAL_OBJECT_FILES:
+    for name in OPTIONAL_OBJECT_FILES + OPTIONAL_ARRAY_FILES:
         key = f"{prefix}/{name}" if prefix else name
         target = output_dir / name
         data = source.read_optional(key)
@@ -231,9 +236,12 @@ def fetch_optional_files(source, prefix, output_dir):
                 target.unlink()
             print(f"fetch-export {name} absent")
             continue
-        parsed = parse_object(data, key)
+        if name in OPTIONAL_ARRAY_FILES:
+            parsed, counted = parse_array(data, key), "records"
+        else:
+            parsed, counted = parse_object(data, key), "fields"
         write_json(target, parsed)
-        print(f"fetch-export {name} fields={len(parsed)}")
+        print(f"fetch-export {name} {counted}={len(parsed)}")
 
 
 def build_parser():
@@ -283,4 +291,4 @@ def main(argv=None):
 if __name__ == "__main__":
     sys.exit(main())
 
-# Version: v1.3.0
+# Version: v1.4.0
