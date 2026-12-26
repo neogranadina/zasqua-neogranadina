@@ -14,7 +14,9 @@
 # zasqua-staging (-> staging.zasqua.org) and accepts zasqua-site for a direct
 # production deploy. There is no separate promote workflow; a staging ->
 # production promote is a bucket-to-bucket copy run with upload-to-r2.py
-# (--copy-from zasqua-staging zasqua-site).
+# (--copy-from zasqua-staging zasqua-site). The copy refuses a staging
+# bucket built with export_bucket=zasqua-export-staging, which holds Fisqua
+# staging's test values, until a deploy from production's export replaces it.
 #
 # storage_backend selects which uploader runs (R2 -> B2 transition, 2026-07).
 # Default r2 keeps the historical behaviour: the proven, untouched
@@ -55,6 +57,12 @@
 #                     the Backblaze B2 bucket. r2 needs the R2_ACCESS_KEY_ID
 #                     and R2_SECRET_ACCESS_KEY secrets to have read access to
 #                     zasqua-export.
+#   export_bucket   — zasqua-export (default) or zasqua-export-staging, the
+#                     R2 bucket read with export_source=r2. The second is
+#                     Fisqua staging's export, for trying an engine release
+#                     candidate on data production does not have yet; the run
+#                     stops at once unless target_bucket is zasqua-staging
+#                     and authority_exports is off.
 #   dry_run         — run build + diff pass, print would-upload / would-delete,
 #                     skip PUT / DELETE / purge.
 #   dev_limit       — optional integer cap on records (fast iteration). Unset =
@@ -79,7 +87,7 @@
 #                     it on fails at the EAC step, before any upload.
 #                     Default false.
 #
-# Version: v1.3.0
+# Version: v1.4.0
 
 name: Build and deploy to R2 or B2
 
@@ -107,6 +115,14 @@ on:
           - r2
           - b2
         default: r2
+      export_bucket:
+        description: "R2 bucket to read Fisqua's export from, with export_source=r2. zasqua-export (default) is production's export; zasqua-export-staging is Fisqua staging's, allowed only with target_bucket=zasqua-staging."
+        required: false
+        type: choice
+        options:
+          - zasqua-export
+          - zasqua-export-staging
+        default: zasqua-export
       dry_run:
         description: "Build + diff pass, print would-upload / would-delete, skip PUT / DELETE / purge."
         required: false
@@ -139,6 +155,15 @@ jobs:
     timeout-minutes: 360
 
     steps:
+      - name: Refuse staging data outside the staging site
+        # Fisqua staging holds test values, so its export builds the staging
+        # site only: never production, and never the authority records, which
+        # are uploaded to a production bucket.
+        if: inputs.export_bucket == 'zasqua-export-staging' && (inputs.target_bucket != 'zasqua-staging' || inputs.authority_exports)
+        run: |
+          echo "::error::export_bucket=zasqua-export-staging is allowed only with target_bucket=zasqua-staging and without authority_exports"
+          exit 1
+
       - name: Checkout
         uses: actions/checkout@v4
 
@@ -234,7 +259,7 @@ jobs:
           ls -lh exports/descriptions.json exports/repositories.json
 
       - name: Fetch data from R2 (Fisqua export)
-        # Reads neogranadina/ in the zasqua-export bucket and writes the six
+        # Reads neogranadina/ in the bucket export_bucket names and writes the six
         # contract files into exports/, joining the per-fonds description
         # files into descriptions.json. The step fails if a listed file is
         # missing or a description id repeats across fonds.
@@ -244,7 +269,7 @@ jobs:
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           R2_ENDPOINT: https://${{ secrets.CLOUDFLARE_ACCOUNT_ID }}.r2.cloudflarestorage.com
         run: |
-          python3 deploy/fetch-export-r2.py --output-dir exports
+          python3 deploy/fetch-export-r2.py --bucket "${{ inputs.export_bucket || 'zasqua-export' }}" --output-dir exports
           ls -lh exports/descriptions.json exports/repositories.json
 
       - name: Build the redirect table
@@ -398,6 +423,13 @@ jobs:
         # sitemap.xml as a sitemap index. Idempotent; skips when under 45K.
         run: python3 deploy/shard-sitemap.py
 
+      - name: Mark a site built from staging data
+        # The uploaders' copy mode (--copy-from) refuses a bucket that holds
+        # this file, so test values are never copied to production. The next
+        # deploy from production's export deletes it as an orphan.
+        if: inputs.export_source != 'b2' && inputs.export_bucket == 'zasqua-export-staging'
+        run: echo "Built from Fisqua staging's test data. Not for production." > public/staging-data.txt
+
       - name: Deploy site (${{ inputs.target_bucket }} on ${{ inputs.storage_backend }})
         id: upload
         env:
@@ -519,6 +551,7 @@ jobs:
             echo "## Deploy — summary"
             echo ""
             echo "**Target bucket:** \`${{ inputs.target_bucket }}\`"
+            echo "**Export:** \`${{ inputs.export_source == 'b2' && 'zasqua-export (B2)' || inputs.export_bucket }}\`"
             echo "**Dry run:** \`${{ inputs.dry_run }}\`"
             echo "**DEV_LIMIT:** \`${{ inputs.dev_limit || 'unset' }}\`"
             echo "**Authority exports:** \`${{ inputs.authority_exports }}\`"
