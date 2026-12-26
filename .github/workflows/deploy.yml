@@ -471,12 +471,15 @@ jobs:
             echo "::notice::dry_run=true — diff pass runs but no PUT / DELETE will be issued."
           fi
           CONFIRM_FLAG=""
+          # An upload that fails can still have changed files, so the outputs
+          # are written before the step ends with the uploader's status.
+          STATUS=0
           [ "${{ inputs.confirm_deletes }}" = "true" ] && CONFIRM_FLAG="--confirm-deletes"
           python3 "$UPLOAD_SCRIPT" public "${{ inputs.target_bucket }}" \
             --concurrency 100 \
             --diff \
             $CONFIRM_FLAG \
-            $DRY_RUN_FLAG | tee upload.log
+            $DRY_RUN_FLAG | tee upload.log || STATUS=$?
 
           # Parse the summary line for the skip-purge guard. Shape:
           #   r2-upload uploaded=<N> skipped=<N> deleted=<N> failed=<N> ...
@@ -485,8 +488,15 @@ jobs:
           if echo "$SUMMARY" | grep -q 'mode=dry-run'; then
             UPLOADED=0; DELETED=0
           else
-            UPLOADED=$(echo "$SUMMARY" | grep -oE 'uploaded=[0-9]+' | head -1 | cut -d= -f2)
-            DELETED=$(echo "$SUMMARY" | grep -oE 'deleted=[0-9]+' | head -1 | cut -d= -f2)
+            UPLOADED=$(echo "$SUMMARY" | grep -oE 'uploaded=[0-9]+' | head -1 | cut -d= -f2 || true)
+            DELETED=$(echo "$SUMMARY" | grep -oE 'deleted=[0-9]+' | head -1 | cut -d= -f2 || true)
+          fi
+          # An uploader that stops with no summary may have changed files once
+          # its connection test has passed, or been skipped, as it is when
+          # there are only files to delete.
+          if [ "$STATUS" -ne 0 ] && [ -z "${UPLOADED:-}" ] \
+            && grep -qE 'Connection test OK|skipping connection test' upload.log; then
+            UPLOADED=1
           fi
           if [ "${UPLOADED:-0}" -gt 0 ] || [ "${DELETED:-0}" -gt 0 ]; then
             echo "changed=true" >> "$GITHUB_OUTPUT"
@@ -494,6 +504,7 @@ jobs:
             echo "changed=false" >> "$GITHUB_OUTPUT"
           fi
           echo "summary_line=$SUMMARY" >> "$GITHUB_OUTPUT"
+          exit "$STATUS"
 
       - name: Upload the redirect table
         # Runs only after the site upload has succeeded. On an export without
@@ -523,8 +534,12 @@ jobs:
           fi
 
       - name: Purge Cloudflare cache
-        # Skip when nothing changed or on dry runs.
-        if: steps.upload.outputs.changed == 'true' && inputs.dry_run != true
+        id: purge
+        # Skip when nothing changed or on dry runs. Runs after a failed upload
+        # or a failed redirect table too: the files already in the bucket are
+        # new, and without a purge Cloudflare keeps serving the old copies
+        # beside them.
+        if: ${{ !cancelled() && steps.upload.outputs.changed == 'true' && inputs.dry_run != true }}
         env:
           CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
           CF_ZONE_ID: ${{ secrets.CF_ZONE_ID }}
@@ -567,8 +582,10 @@ jobs:
             echo '```'
             echo ""
             echo "### Cache purge"
-            if [ "${{ steps.upload.outputs.changed }}" = "true" ] && [ "${{ inputs.dry_run }}" != "true" ]; then
+            if [ "${{ steps.purge.outcome }}" = "success" ]; then
               echo "Purged (uploaded or deleted > 0)."
+            elif [ "${{ steps.purge.outcome }}" = "failure" ]; then
+              echo "FAILED — the cache was not purged; purge the zone by hand."
             elif [ "${{ inputs.dry_run }}" = "true" ]; then
               echo "Skipped (dry_run=true)."
             else
@@ -596,4 +613,4 @@ jobs:
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 
-# Version: v1.3.0 (authority exports to the manifests bucket; redirect table for retired entity, place and description codes)
+# Version: v1.4.0 (authority exports to the manifests bucket; redirect table for retired entity, place and description codes)
