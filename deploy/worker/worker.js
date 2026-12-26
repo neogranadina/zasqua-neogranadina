@@ -50,7 +50,7 @@
  *   Prod and staging share this one source file; behaviour diverges only on
  *   env.STAGING and the SITE_ORIGIN variable. No build step.
  *
- * @version v1.3.0
+ * @version v1.4.0
  */
 
 export default {
@@ -118,7 +118,7 @@ export default {
     // content-type and cache-control, so serving behaviour is identical
     // regardless of which store holds the bytes).
     if (env.SITE_ORIGIN) {
-      response = await serveFromOrigin(env.SITE_ORIGIN, key);
+      response = await serveFromOrigin(env.SITE_ORIGIN, key, contentVersion(url));
     } else {
       response = await serveFromBinding(env.SITE, key);
     }
@@ -174,6 +174,17 @@ function originUrl(origin, key) {
   return origin.replace(/\/$/, '') + '/' + encodeKey(key);
 }
 
+// The content version in a script's address (`?v=` and 12 hexadecimal
+// digits, written by the templates from engine 1.8.0), as a query string for the
+// origin, or an empty string. Cloudflare caches the Worker's own request to
+// the origin under the address requested. Without the version, that cache
+// could answer a script's new address with the copy it stored before the
+// deploy. Any other query is left out, as the origin has no use for it.
+function contentVersion(url) {
+  const v = url.searchParams.get('v');
+  return v && /^[0-9a-f]{12}$/.test(v) ? `?v=${v}` : '';
+}
+
 // Serve a site object from the bound R2 bucket (the production path).
 async function serveFromBinding(bucket, key) {
   const object = await bucket.get(key);
@@ -199,8 +210,8 @@ async function serveFromBinding(bucket, key) {
 // the transition). Mirrors serveFromBinding's contract exactly — same
 // Worker-authoritative headers, same 404.html fallback — so the only thing
 // that changes between R2 and B2 is where the bytes come from.
-async function serveFromOrigin(origin, key) {
-  const originResp = await fetch(originUrl(origin, key));
+async function serveFromOrigin(origin, key, version = '') {
+  const originResp = await fetch(originUrl(origin, key) + version);
   if (!originResp.ok) {
     const nf = await fetch(originUrl(origin, '404.html'));
     if (nf.ok) {
@@ -275,4 +286,4 @@ function cacheControl(key) {
   return 'public, max-age=3600';
 }
 
-// Version: v1.3.0
+// Version: v1.4.0
