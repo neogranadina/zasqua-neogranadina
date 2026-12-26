@@ -31,14 +31,14 @@
 # three content adapters at `content/{descripcion,entidad,lugar}/`
 # via `resources.Get` (single-file) or `resources.Match` (sharded).
 #
-# Version: v1.3.2
+# Version: v1.4.0
 
 # Address the site is published at; Hugo builds absolute links and the sitemap from it.
 # Dirección en la que se publica el sitio; Hugo arma con ella los enlaces absolutos y el mapa del sitio.
 baseURL = "https://zasqua.org/"
 # `zasqua build` overrides both values from zasqua.manifest.toml ([ui] language); they match it here.
 # `zasqua build` sobrescribe los dos valores con el idioma de zasqua.manifest.toml ([ui] language); aquí ya coinciden con él.
-languageCode = "es-CO"
+locale = "es-CO"
 defaultContentLanguage = "es"
 # Site name, used in every <title> and wherever the interface names the site.
 # Nombre del sitio; se usa en cada <title> y en los textos de la interfaz que nombran el sitio.
@@ -62,7 +62,7 @@ enableRobotsTXT = true
   # and in place of {version} in the citation templates.
   # Número de versión de este sitio, no del motor; el motor lo escribe donde va el
   # shortcode {{< version >}} y lo pone en lugar de {version} en las plantillas de cita.
-  version = "1.3.2"
+  version = "1.4.0"
   # Label of the code row on entity and place pages (else the engine's i18n labels).
   # Etiquetas de la fila del código en las páginas de entidad y de lugar (si no se definen, el motor usa sus etiquetas de i18n).
   entity_code_label = "Identificador Neogranadina"
@@ -207,4 +207,4 @@ enableRobotsTXT = true
   [markup.goldmark.renderer]
     unsafe = true
 
-# Footer: Version: v1.3.2
+# Footer: Version: v1.4.0

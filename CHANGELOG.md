@@ -2,6 +2,26 @@
 
 All notable changes to Zasqua — the Neogranadina archive at [zasqua.org](https://zasqua.org) — are documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). This is the **instance** changelog (the deployed site); the publishing engine has its own changelog at [`@ucsb-ampl/zasqua`](https://github.com/UCSB-AMPLab/zasqua).
 
+## [1.4.0] — 2026-12-26
+
+Updated to the Zasqua engine 1.8.0. Description pages now show every role a person has in a document, with the name as written, and descriptions can be found by the names of the people linked to them. The site is ready to show relations between people and links between descriptions once they are in the export Fisqua publishes.
+
+### Added
+
+- **The links between related descriptions are fetched.** `deploy/fetch-export-r2.py` copied only the files it names, so `description_links.json`, a file engine 1.8.0 can read, never reached the build. It is optional: a copy from an earlier run is removed when the export has none.
+- **The staging site can be built from Fisqua's staging export.** The deploy workflow always read production's export, so data that only Fisqua staging has could not be tried on staging.zasqua.org. The new `export_bucket` input chooses the bucket, and the run stops if staging data would reach any other site or the authority records. A site built this way is marked with a file, and the upload scripts refuse to copy its bucket to production.
+
+### Changed
+
+- **Updated to the Zasqua engine 1.8.0** (from 1.7.1), with Hugo 0.172.2, pinned in `package.json`. See the [engine changelog](https://github.com/UCSB-AMPLab/zasqua/blob/main/CHANGELOG.md).
+- **The language setting in `hugo.toml`** is now `locale`, the name Hugo has used since 0.158, instead of `languageCode`.
+- **A deploy to Backblaze B2 uploads the HTML last.** `deploy/upload-to-b2.py`, which production uses, uploaded pages and the files they link in no set order, so during a deploy a browser could read a new page, receive an old script and keep it for seven days. The HTML is now uploaded once every other file is in place. If any other file fails, no HTML is uploaded; if any upload fails, nothing is deleted.
+- **The Worker requests scripts from the origin with their version.** Engine 1.8.0 adds a content version to script addresses (`/js/place.js?v=…`), which the Worker left out of its request to the origin, so Cloudflare could answer a new address with a copy of the old script.
+
+### Fixed
+
+- **The cache is purged after an upload that partly failed.** The deploy workflow purged Cloudflare's cache only when every step before had succeeded, so after a partial upload, or when only the redirect table failed, old copies were served beside the new files until they expired. It now purges whenever a file was uploaded or deleted, and the run still fails.
+
 ## [1.3.2] — 2026-12-22
 
 Updated to the Zasqua engine 1.7.1, which fixes the place pages on which no descriptions were listed.

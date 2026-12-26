@@ -3,11 +3,13 @@
  *
  * Descriptions reference entities (people, organisations) and places via
  * compact codes. For the frontend to render those references as readable
- * chips ("Simón Bolívar — autor") instead of raw codes, the enrichment
- * step denormalises display names and role labels onto each link record.
- * This test pins the contract: every `entity_links[*]` record on an
- * enriched description must include `entity_code`, `display_name`, and
- * `role_label`; every `place_links[*]` must include `place_code` and
+ * rows ("Simón Bolívar — autor") instead of raw codes, the enrichment
+ * step groups a description's links into one row per entity, with its
+ * display name and the role of every link; the templates label the roles
+ * from the site's vocabulary. This test pins the contract: every
+ * `entity_links[*]` row on an enriched description must include
+ * `entity_code`, `display_name` and at least one link, each link with its
+ * `role`; every `place_links[*]` must include `place_code` and
  * `display_name`.
  *
  * Descriptions are sharded by repository_code — the test walks every
@@ -22,7 +24,7 @@
  * from the instance/ directory). Tests skip cleanly when hugo-data is
  * absent so a run without a prior build/enrichment does not hard-fail.
  *
- * @version v2.0.0
+ * @version v1.4.0
  */
 
 import { describe, it, expect } from 'vitest';
@@ -51,7 +53,7 @@ describe('link enrichment invariant (I2)', () => {
     expect(fs.existsSync(SHARDS_DIR)).toBe(true);
   });
 
-  it.skipIf(!DATA_PRESENT)('every entity_links[*] carries entity_code, display_name, role_label', () => {
+  it.skipIf(!DATA_PRESENT)('every entity_links[*] carries entity_code, display_name and the role of each link', () => {
     const descs = iterAllRecords();
     let checked = 0;
     for (const d of descs) {
@@ -59,7 +61,8 @@ describe('link enrichment invariant (I2)', () => {
       for (const link of links) {
         expect(typeof link.entity_code).toBe('string');
         expect(typeof link.display_name).toBe('string');
-        expect(typeof link.role_label).toBe('string');
+        expect(link.links.length).toBeGreaterThan(0);
+        for (const { role } of link.links) expect(typeof role).toBe('string');
         checked++;
       }
     }
