@@ -18,7 +18,15 @@ headers are assigned per file extension so the bucket mirrors what the
 serving Worker (`worker/worker.js`) expects — fonts immutable, images
 immutable, HTML short, JSON medium, CSS and JavaScript long. The diff/LIST,
 5% delete safety cap, additive-prefix, and copy modes are identical to the
-R2 script — B2 and R2 are both S3, so only the transport differs.
+R2 script — B2 and R2 are both S3, so only the transport differs. The order
+of an upload is not: this script uploads the HTML after every other file.
+
+From engine 1.8.0, a page names each script by an address with a content
+version (`/js/place.js?v=…`), and browsers keep scripts for seven days. A page that went live before its scripts would make a browser store
+the old script under the new address. So the HTML waits until every other
+upload has finished, and if one of those fails no HTML is uploaded. When any
+upload fails, nothing is deleted, since the pages still live may name the
+files the delete pass would remove. The R2 script uploads in no set order.
 
 The store is chosen entirely by environment: boto3 talks to whatever
 S3-compatible endpoint and credentials it is handed. The generic
@@ -77,7 +85,8 @@ Every run emits a single grep-able structured summary line on stdout:
         bytes_uploaded=<N> elapsed_s=<T> bucket=<name>
 
 Copy mode adds `mode=copy`. Dry runs emit `mode=dry-run would_upload=<N>
-would_delete=<N> would_skip=<N> bucket=<name>`. When
+would_delete=<N> would_skip=<N> bucket=<name>`. An upload that held back
+its pages adds `held=<N>` at the end. When
 `GITHUB_STEP_SUMMARY` is set, the same counts are also appended as a
 small markdown table so the workflow-run page carries them without
 requiring a log-parse pass.
@@ -119,7 +128,7 @@ Examples:
     python3 deploy/upload-to-b2.py --copy-from zasqua-staging zasqua-site
     python3 deploy/upload-to-b2.py _site zasqua-tests --dry-run
 
-Version: v1.0.0
+Version: v1.4.0
 """
 
 import argparse
@@ -333,6 +342,16 @@ def diff_files(local_files, remote_etags):
     return to_upload, to_skip, to_delete
 
 
+def split_pages(files):
+    """Split upload tuples into (assets, pages), each in its given order.
+
+    Pages are the HTML files. They are uploaded after everything they link.
+    """
+    pages = [f for f in files if f[1].lower().endswith(".html")]
+    assets = [f for f in files if not f[1].lower().endswith(".html")]
+    return assets, pages
+
+
 def apply_safety_cap(to_delete, remote_count, confirm_deletes):
     """Apply the 5% delete safety cap.
 
@@ -491,10 +510,12 @@ def copy_objects_batch(s3, src_bucket, dst_bucket, keys, concurrency):
 # ---------------------------------------------------------------------------
 
 def emit_summary(bucket, uploaded, skipped, deleted, failed,
-                 bytes_uploaded, elapsed_s, mode=None):
+                 bytes_uploaded, elapsed_s, mode=None, held=0):
     """Print the grep-able summary line. When $GITHUB_STEP_SUMMARY is
     set, also append a markdown table. mode='copy' or 'dry-run' add a
-    `mode=<m>` key to differentiate without breaking the grep contract."""
+    `mode=<m>` key to differentiate without breaking the grep contract. `held` counts the
+    pages not sent because another file failed; its key ends the line, and
+    only when there are any."""
     prefix = "r2-upload"
     if mode:
         line = (
@@ -510,6 +531,8 @@ def emit_summary(bucket, uploaded, skipped, deleted, failed,
             f"bytes_uploaded={bytes_uploaded} "
             f"elapsed_s={elapsed_s:.1f} bucket={bucket}"
         )
+    if held:
+        line += f" held={held}"
     print(line, flush=True)
 
     step_summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
@@ -524,6 +547,8 @@ def emit_summary(bucket, uploaded, skipped, deleted, failed,
                 f.write(f"| skipped | {skipped} |\n")
                 f.write(f"| deleted | {deleted} |\n")
                 f.write(f"| failed | {failed} |\n")
+                if held:
+                    f.write(f"| held back | {held} |\n")
                 f.write(f"| bytes_uploaded | {bytes_uploaded} |\n")
                 f.write(f"| elapsed_s | {elapsed_s:.1f} |\n")
         except Exception as e:
@@ -771,6 +796,10 @@ def _main_upload_mode(args, endpoint, access_key, secret_key, region="auto"):
         to_delete = []
         remote_etags = {}
 
+    # The HTML goes last, once every file it links is in place.
+    assets, pages = split_pages(to_upload)
+    to_upload = assets + pages
+
     # Connection test — against the first file queued for upload. If the
     # diff pass produced nothing to upload, skip the test (it is a latency
     # probe, not a correctness gate).
@@ -795,20 +824,29 @@ def _main_upload_mode(args, endpoint, access_key, secret_key, region="auto"):
             print(f"[{time.strftime('%H:%M:%S')}] Connection test FAILED: {e}",
                   file=sys.stderr, flush=True)
             sys.exit(1)
-        remaining = to_upload[1:]
+        assets, pages = (assets[1:], pages) if assets else ([], pages[1:])
     else:
         print("r2-upload no changes detected, skipping connection test",
               flush=True)
-        remaining = []
 
-    # --- Upload pool -------------------------------------------------------
-    if remaining:
-        print(f"[{time.strftime('%H:%M:%S')}] Uploading to {args.bucket} "
+    held = 0
+    # --- Upload pools: every other file, then the HTML ----------------------
+    for label, batch in (("other files", assets), ("HTML pages", pages)):
+        if not batch:
+            continue
+        if failed:
+            held = len(batch)
+            print(f"Error: {failed:,} upload(s) failed, so the "
+                  f"{len(batch):,} {label} were not uploaded. The pages "
+                  f"already live are unchanged.", file=sys.stderr, flush=True)
+            break
+        print(f"[{time.strftime('%H:%M:%S')}] Uploading {len(batch):,} "
+              f"{label} to {args.bucket} "
               f"with {args.concurrency} threads...", flush=True)
         with ThreadPoolExecutor(max_workers=args.concurrency) as pool:
             futures = {
                 pool.submit(upload_file, s3, args.bucket, path, key): key
-                for path, key, _ in remaining
+                for path, key, _ in batch
             }
             for future in as_completed(futures):
                 key = futures[future]
@@ -845,6 +883,10 @@ def _main_upload_mode(args, endpoint, access_key, secret_key, region="auto"):
             print(f"  orphan: {k}", flush=True)
         if len(to_delete) > 50:
             print(f"  ... and {len(to_delete) - 50:,} more", flush=True)
+    elif to_delete and failed:
+        print(f"Error: {failed:,} upload(s) failed, so {len(to_delete):,} "
+              f"orphan key(s) were not deleted: pages still live may name "
+              f"them.", file=sys.stderr, flush=True)
     elif to_delete:
         proceed, delete_list = apply_safety_cap(
             to_delete, len(remote_etags), args.confirm_deletes
@@ -896,6 +938,7 @@ def _main_upload_mode(args, endpoint, access_key, secret_key, region="auto"):
         bytes_uploaded=uploaded_bytes,
         elapsed_s=elapsed,
         mode=None,
+        held=held,
     )
 
     if failed > 0 or cap_aborted:
