@@ -10,14 +10,15 @@ order, and that the script stops on a missing listed file, a duplicate
 description id, a file that is not an array, and a count that disagrees with
 the index.
 
-The optional `publisher.json` and `vocabulary.json` are checked both ways:
+The optional `publisher.json`, `vocabulary.json` and
+`description_links.json` are checked both ways:
 copied when present, skipped when absent (a contract 1.0 export) with any
 stale copy in the output removed, and refused when present but not an
 object. One test reads from a mocked R2 bucket, because there a missing key
 is an S3 error rather than a missing file, and only that error may count as
 absent.
 
-Version: v1.3.0
+Version: v1.4.0
 """
 
 import json
@@ -138,6 +139,7 @@ def test_record_count_mismatch_fails(fetch_export, tmp_path, capsys):
 
 PUBLISHER = {"legal_name": {"es": "Fundación", "en": "Foundation"}, "credits": []}
 VOCABULARY = {"entity_types": [], "authority_sources": []}
+LINKS = [{"a": "co-aaa-1", "b": "co-bbb-1"}]
 
 
 def test_optional_files_copied_when_present(fetch_export, tmp_path, capsys):
@@ -166,6 +168,29 @@ def test_optional_files_absent_removes_stale_copy(fetch_export, tmp_path, capsys
     printed = capsys.readouterr().out
     assert "publisher.json absent" in printed
     assert "vocabulary.json absent" in printed
+
+
+def test_description_links_copied_when_present_and_removed_when_not(fetch_export, tmp_path, capsys):
+    src, out = tmp_path / "src", tmp_path / "out"
+    src.mkdir()
+    make_layout(src)
+    write(src, "description_links.json", LINKS)
+    assert run(fetch_export, src, out) == 0
+    assert json.loads((out / "description_links.json").read_text(encoding="utf-8")) == LINKS
+    assert "description_links.json records=1" in capsys.readouterr().out
+    (src / "description_links.json").unlink()
+    assert run(fetch_export, src, out) == 0
+    assert not (out / "description_links.json").exists()
+    assert "description_links.json absent" in capsys.readouterr().out
+
+
+def test_description_links_that_is_not_an_array_fails(fetch_export, tmp_path, capsys):
+    src, out = tmp_path / "src", tmp_path / "out"
+    src.mkdir()
+    make_layout(src)
+    write(src, "description_links.json", {"links": LINKS})
+    assert run(fetch_export, src, out) == 1
+    assert "not a JSON array" in capsys.readouterr().err
 
 
 def test_optional_file_that_is_not_an_object_fails(fetch_export, tmp_path, capsys):
@@ -198,4 +223,4 @@ def test_r2_missing_optional_key_counts_as_absent(fetch_export, tmp_path, capsys
     assert "vocabulary.json absent" in capsys.readouterr().out
 
 
-# Version: v1.3.0
+# Version: v1.4.0

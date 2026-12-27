@@ -92,7 +92,7 @@ Examples:
     python3 scripts/upload-to-r2.py --copy-from zasqua-staging zasqua-site
     python3 scripts/upload-to-r2.py _site zasqua-tests --dry-run
 
-Version: v1.1.0
+Version: v1.4.0
 """
 
 import argparse
@@ -163,6 +163,16 @@ IMMUTABLE_EXTS = {
 # treated as "changed" and re-uploaded so a dashboard- or Wrangler-uploaded
 # file cannot hide behind the diff.
 _MD5_HEX_RE = re.compile(r"^[0-9a-f]{32}$")
+
+# The deploy workflow puts this file in a site built from Fisqua staging's
+# export, which holds test values. Copy mode refuses a bucket that has it.
+STAGING_MARKER = "staging-data.txt"
+
+
+def marker_first(files):
+    """Put the staging marker before every other file, so that a bucket whose
+    upload stopped partway is marked too."""
+    return sorted(files, key=lambda f: f[1] != STAGING_MARKER)
 
 # Safety cap — abort the delete pass if more than this fraction of the
 # remote bucket would be deleted in a single run. Operator overrides with
@@ -721,6 +731,7 @@ def _main_upload_mode(args, endpoint, access_key, secret_key):
     uploaded_bytes = 0
     errors = []
 
+    to_upload = marker_first(to_upload)
     if to_upload:
         test_path, test_key, _ = to_upload[0]
         print(f"[{time.strftime('%H:%M:%S')}] Connection test: uploading "
@@ -806,8 +817,8 @@ def _main_upload_mode(args, endpoint, access_key, secret_key):
         else:
             print(f"[{time.strftime('%H:%M:%S')}] Deleting "
                   f"{len(delete_list):,} orphan keys...", flush=True)
-            deleted, del_failed, del_failed_keys = delete_keys_batch(
-                s3, args.bucket, delete_list
+            deleted, del_failed, del_failed_keys = delete_orphans(
+                s3, args.bucket, delete_list, failed
             )
             failed += del_failed
             errors.extend(del_failed_keys)
@@ -845,6 +856,19 @@ def _main_upload_mode(args, endpoint, access_key, secret_key):
     return 0
 
 
+def delete_orphans(s3, bucket, keys, failed):
+    """Delete keys, and the staging marker last: only when nothing has failed,
+    `failed` being the count so far, so that no file of the staging export can
+    be left in a bucket without its marker."""
+    deleted, del_failed, del_failed_keys = delete_keys_batch(
+        s3, bucket, [k for k in keys if k != STAGING_MARKER])
+    if STAGING_MARKER in keys and failed + del_failed == 0:
+        gone, del_failed, del_failed_keys = delete_keys_batch(
+            s3, bucket, [STAGING_MARKER])
+        deleted += gone
+    return deleted, del_failed, del_failed_keys
+
+
 def _main_copy_mode(args, endpoint, access_key, secret_key):
     """Bucket-to-bucket copy. LIST src + dst, skip keys whose ETags
     already match, copy_object everything else, delete orphans on dst
@@ -862,6 +886,12 @@ def _main_copy_mode(args, endpoint, access_key, secret_key):
 
     print(f"[{time.strftime('%H:%M:%S')}] Listing {src_bucket}...", flush=True)
     src_etags = list_remote_etags(s3, src_bucket)
+    if STAGING_MARKER in src_etags:
+        print(f"Error: {src_bucket} holds {STAGING_MARKER}: its site was built "
+              "from Fisqua staging's test data and cannot be copied. Deploy "
+              "it again from production's export first.",
+              file=sys.stderr, flush=True)
+        sys.exit(1)
     print(f"[{time.strftime('%H:%M:%S')}] Listing {dst_bucket}...", flush=True)
     dst_etags = list_remote_etags(s3, dst_bucket)
     print(f"[{time.strftime('%H:%M:%S')}] src={len(src_etags):,} keys, "
@@ -937,8 +967,8 @@ def _main_copy_mode(args, endpoint, access_key, secret_key):
             print(f"[{time.strftime('%H:%M:%S')}] Deleting "
                   f"{len(delete_list):,} orphan keys on {dst_bucket}...",
                   flush=True)
-            deleted, del_failed, _ = delete_keys_batch(
-                s3, dst_bucket, delete_list
+            deleted, del_failed, _ = delete_orphans(
+                s3, dst_bucket, delete_list, failed
             )
             failed += del_failed
 
