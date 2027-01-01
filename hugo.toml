@@ -19,19 +19,18 @@
 #
 # Secrets and infra: R2/B2 credentials, CF account/zone tokens, and
 # Wrangler secrets live in env / GitHub Actions secrets / gitignored
-# .dev.vars — never in this file. The three params below
-# (maptiler_key, cf_analytics_token, beacon_url) are intentionally
-# public: maptiler_key is origin-restricted to *.zasqua.org and
-# localhost; cf_analytics_token is a public Cloudflare Web Analytics
-# beacon token; beacon_url is a public API endpoint. None are
-# credentials.
+# .dev.vars — never in this file. The two params below
+# (maptiler_key, cf_analytics_token) are intentionally public:
+# maptiler_key is origin-restricted to *.zasqua.org and localhost;
+# cf_analytics_token is a public Cloudflare Web Analytics beacon
+# token. Neither is a credential.
 #
 # Large archival JSON (descriptions, entities, places) is NOT loaded
 # from the `data/` directory. Large data is fetched lazily inside the
 # three content adapters at `content/{descripcion,entidad,lugar}/`
 # via `resources.Get` (single-file) or `resources.Match` (sharded).
 #
-# Version: v1.4.0
+# Version: v1.4.1
 
 # Address the site is published at; Hugo builds absolute links and the sitemap from it.
 # Dirección en la que se publica el sitio; Hugo arma con ella los enlaces absolutos y el mapa del sitio.
@@ -62,7 +61,7 @@ enableRobotsTXT = true
   # and in place of {version} in the citation templates.
   # Número de versión de este sitio, no del motor; el motor lo escribe donde va el
   # shortcode {{< version >}} y lo pone en lugar de {version} en las plantillas de cita.
-  version = "1.4.0"
+  version = "1.4.1"
   # Label of the code row on entity and place pages (else the engine's i18n labels).
   # Etiquetas de la fila del código en las páginas de entidad y de lugar (si no se definen, el motor usa sus etiquetas de i18n).
   entity_code_label = "Identificador Neogranadina"
@@ -95,9 +94,6 @@ enableRobotsTXT = true
   # Cloudflare Web Analytics token (public); the engine adds the analytics script to every page.
   # Token de Cloudflare Web Analytics (público); el motor agrega el script de analítica a todas las páginas.
   cf_analytics_token = "bd05fe4ac01547849248727c0598306e"
-  # Neogranadina's search-analytics endpoint (public); a script on the search page sends it each query.
-  # URL pública de la analítica de búsqueda de Neogranadina; un script de la página de búsqueda le envía cada consulta.
-  beacon_url = "https://neogranadina-dashboard.neogranadina.workers.dev/api/beacon/search"
   # Base URL of the METS files written by `zasqua mets`, linked from description pages.
   # URL base de los archivos METS que genera `zasqua mets`, enlazados desde las páginas de descripción.
   mets_base_url = "https://manifests.zasqua.org/mets"
@@ -207,4 +203,4 @@ enableRobotsTXT = true
   [markup.goldmark.renderer]
     unsafe = true
 
-# Footer: Version: v1.4.0
+# Footer: Version: v1.4.1
