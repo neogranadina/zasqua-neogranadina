@@ -14,7 +14,7 @@
  * This test lives in the instance and reads from `public/` relative
  * to the instance root (process.cwd() when run with `npm test` from
  * the instance/ directory). The smoke reference code matches the one
- * used by the parity harness (`co-ahrb-aht-001`).
+ * used by the parity harness (`co-ahrb-aht-003`).
  *
  * @version v2.0.0
  */
@@ -24,7 +24,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const PUBLIC = path.resolve(process.cwd(), 'public');
-const SMOKE_REF = 'co-ahrb-aht-001';
+const SMOKE_REF = 'co-ahrb-aht-003';
 // Skip when explicitly opted out (SKIP_BUILD_TESTS=1) OR when no build output
 // is present, so a plain `npm test` with no prior build skips cleanly instead
 // of hard-failing. CI runs a full build first, so the assertions still fire there.
