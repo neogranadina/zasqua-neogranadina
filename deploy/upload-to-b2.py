@@ -28,6 +28,12 @@ upload has finished, and if one of those fails no HTML is uploaded. When any
 upload fails, nothing is deleted, since the pages still live may name the
 files the delete pass would remove. The R2 script uploads in no set order.
 
+B2 refuses some requests when it is getting too many. Deletions that failed
+are sent again in up to three passes, ten at a time, with a longer wait before
+each. When more than 1,000 have failed the cause is not a few refusals, and
+they are not sent again. A file whose deletion still fails makes the run fail;
+the next deploy lists it as an orphan and deletes it.
+
 The store is chosen entirely by environment: boto3 talks to whatever
 S3-compatible endpoint and credentials it is handed. The generic
 `S3_ENDPOINT` / `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` / `S3_REGION`
@@ -86,7 +92,8 @@ Every run emits a single grep-able structured summary line on stdout:
 
 Copy mode adds `mode=copy`. Dry runs emit `mode=dry-run would_upload=<N>
 would_delete=<N> would_skip=<N> bucket=<name>`. An upload that held back
-its pages adds `held=<N>` at the end. When
+its pages adds `held=<N>` at the end, and one with failed deletions adds
+`delete_failed=<N>`, which `failed` includes. When
 `GITHUB_STEP_SUMMARY` is set, the same counts are also appended as a
 small markdown table so the workflow-run page carries them without
 requiring a log-parse pass.
@@ -128,7 +135,7 @@ Examples:
     python3 deploy/upload-to-b2.py --copy-from zasqua-staging zasqua-site
     python3 deploy/upload-to-b2.py _site zasqua-tests --dry-run
 
-Version: v1.4.0
+Version: v1.4.1
 """
 
 import argparse
@@ -203,6 +210,13 @@ _MD5_HEX_RE = re.compile(r"^[0-9a-f]{32}$")
 # The deploy workflow puts this file in a site built from Fisqua staging's
 # export, which holds test values. Copy mode refuses a bucket that has it.
 STAGING_MARKER = "staging-data.txt"
+
+# Deletions the store refused are sent again after each of these waits, in
+# seconds, with few at a time. Above the limit they are not: at this pace a
+# large number would hold the run for the better part of an hour.
+DELETE_RETRY_WAITS = (5, 20, 60)
+DELETE_RETRY_CONCURRENCY = 10
+DELETE_RETRY_LIMIT = 1000
 
 
 def marker_first(files):
@@ -414,7 +428,27 @@ def upload_file(s3_client, bucket, local_path, key, dry_run=False):
 
 
 def delete_keys_batch(s3_client, bucket, keys, concurrency=100):
-    """Delete a list of keys from bucket using a thread pool (v0.5.0 —
+    """Delete a list of keys from bucket, and send the deletions that failed
+    again, fewer at a time, unless there are more than DELETE_RETRY_LIMIT.
+    Returns (deleted, failed, failed_keys), counted after the last pass."""
+    deleted, failed, failed_keys = _delete_pass(
+        s3_client, bucket, keys, concurrency)
+    for wait in DELETE_RETRY_WAITS:
+        if not 0 < failed <= DELETE_RETRY_LIMIT:
+            break
+        print(f"  [{time.strftime('%H:%M:%S')}] {failed:,} deletion(s) "
+              f"failed (first: {failed_keys[0][1]}). Trying them again in "
+              f"{wait}s...", flush=True)
+        time.sleep(wait)
+        more, failed, failed_keys = _delete_pass(
+            s3_client, bucket, [key for key, _ in failed_keys],
+            DELETE_RETRY_CONCURRENCY)
+        deleted += more
+    return (deleted, failed, failed_keys)
+
+
+def _delete_pass(s3_client, bucket, keys, concurrency):
+    """Send each key's deletion once using a thread pool (v0.5.0 —
     parallelised so corpus-scale delete passes finish in minutes rather
     than hours). Emits a timestamped progress line every 5,000
     completions with a running files/sec rate so long runs surface
@@ -520,12 +554,14 @@ def copy_objects_batch(s3, src_bucket, dst_bucket, keys, concurrency):
 # ---------------------------------------------------------------------------
 
 def emit_summary(bucket, uploaded, skipped, deleted, failed,
-                 bytes_uploaded, elapsed_s, mode=None, held=0):
+                 bytes_uploaded, elapsed_s, mode=None, held=0,
+                 delete_failed=0):
     """Print the grep-able summary line. When $GITHUB_STEP_SUMMARY is
     set, also append a markdown table. mode='copy' or 'dry-run' add a
-    `mode=<m>` key to differentiate without breaking the grep contract. `held` counts the
-    pages not sent because another file failed; its key ends the line, and
-    only when there are any."""
+    `mode=<m>` key to differentiate without breaking the grep contract.
+    `held` counts the pages not sent because another file failed, and
+    `delete_failed` the deletions among `failed`; their keys end the line,
+    and only when there are any."""
     prefix = "r2-upload"
     if mode:
         line = (
@@ -543,6 +579,8 @@ def emit_summary(bucket, uploaded, skipped, deleted, failed,
         )
     if held:
         line += f" held={held}"
+    if delete_failed:
+        line += f" delete_failed={delete_failed}"
     print(line, flush=True)
 
     step_summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
@@ -557,6 +595,8 @@ def emit_summary(bucket, uploaded, skipped, deleted, failed,
                 f.write(f"| skipped | {skipped} |\n")
                 f.write(f"| deleted | {deleted} |\n")
                 f.write(f"| failed | {failed} |\n")
+                if delete_failed:
+                    f.write(f"| failed deletions | {delete_failed} |\n")
                 if held:
                     f.write(f"| held back | {held} |\n")
                 f.write(f"| bytes_uploaded | {bytes_uploaded} |\n")
@@ -881,6 +921,7 @@ def _main_upload_mode(args, endpoint, access_key, secret_key, region="auto"):
 
     # --- Delete pass (subject to safety cap) -------------------------------
     deleted = 0
+    del_failed = 0
     cap_aborted = False
     if to_delete and args.no_delete:
         # Additive mode: orphans (remote keys absent locally — e.g. renamed or
@@ -950,6 +991,7 @@ def _main_upload_mode(args, endpoint, access_key, secret_key, region="auto"):
         elapsed_s=elapsed,
         mode=None,
         held=held,
+        delete_failed=del_failed,
     )
 
     if failed > 0 or cap_aborted:
@@ -1018,14 +1060,16 @@ def _main_copy_mode(args, endpoint, access_key, secret_key, region="auto"):
 
     to_delete = [k for k in dst_etags.keys() if k not in src_etags]
 
+    planned_deletes = 0 if args.no_delete else len(to_delete)
     print(f"[{time.strftime('%H:%M:%S')}] Copy plan: copy={len(to_copy):,} "
-          f"skip={len(to_skip):,} delete={len(to_delete):,}", flush=True)
+          f"skip={len(to_skip):,} delete={planned_deletes:,}", flush=True)
 
     if args.dry_run:
         elapsed = time.monotonic() - start_time
         print(
             f"r2-upload mode=dry-run would_upload={len(to_copy)} "
-            f"would_delete={len(to_delete)} would_skip={len(to_skip)} "
+            f"would_delete={planned_deletes} "
+            f"would_skip={len(to_skip)} "
             f"bucket={dst_bucket}",
             flush=True,
         )
@@ -1048,8 +1092,16 @@ def _main_copy_mode(args, endpoint, access_key, secret_key, region="auto"):
 
     # --- Delete pass on destination (subject to safety cap) ----------------
     deleted = 0
+    del_failed = 0
     cap_aborted = False
-    if to_delete:
+    if to_delete and args.no_delete:
+        print(f"--no-delete: {len(to_delete):,} key(s) on {dst_bucket} that "
+              f"{src_bucket} does not have were not deleted.", flush=True)
+    elif to_delete and failed:
+        print(f"Error: {failed:,} copies failed, so {len(to_delete):,} "
+              f"orphan key(s) were not deleted: pages still live may name "
+              f"them.", file=sys.stderr, flush=True)
+    elif to_delete:
         proceed, delete_list = apply_safety_cap(
             to_delete, len(dst_etags), args.confirm_deletes
         )
@@ -1090,6 +1142,7 @@ def _main_copy_mode(args, endpoint, access_key, secret_key, region="auto"):
         bytes_uploaded=0,
         elapsed_s=elapsed,
         mode="copy",
+        delete_failed=del_failed,
     )
 
     if failed > 0 or cap_aborted:
