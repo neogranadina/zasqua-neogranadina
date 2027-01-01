@@ -33,7 +33,7 @@
 # its own here. The engine section at the end of the page is added by the
 # engine template, not written in this file.
 #
-# Version: v1.3.0
+# Version: v1.4.1
 title: "Colofón"
 ---
 
@@ -49,8 +49,8 @@ Esta es la versión **{{< version >}}** de Zasqua, el archivo de Neogranadina. S
 
 Zasqua es un sitio estático alojado en Cloudflare. Cada página HTML se genera al momento de la publicación; no hay procesos de servidor en ejecución. Esta arquitectura se alinea con los principios de [*minimal computing*](http://go-dh.github.io/mincomp/) — sostenibilidad, portabilidad y resiliencia a largo plazo.
 
-- **Generador de sitio estático:** [Hugo](https://gohugo.io/) (Extended 0.160)
-- **Búsqueda en el navegador del usuario:** [Pagefind](https://pagefind.app/) v1.5.2 — tres índices independientes para descripciones, entidades y lugares
+- **Generador de sitio estático:** [Hugo](https://gohugo.io/) (Extended 0.172)
+- **Búsqueda en el navegador del usuario:** [Pagefind](https://pagefind.app/) v1.6.0 — tres índices independientes para descripciones, entidades y lugares
 - **Mapas:** [MapLibre GL JS](https://maplibre.org/) con mapa base de [MapTiler](https://www.maptiler.com/)
 - **Visor de imágenes:** [TIFY](https://tify.rocks/) — visor IIIF con visualización de zoom profundo; imágenes servidas como mosaicos estáticos IIIF Level 0
 - **Estilos:** [Tailwind CSS](https://tailwindcss.com/) v4

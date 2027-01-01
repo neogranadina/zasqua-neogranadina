@@ -87,7 +87,7 @@
 #                     it on fails at the EAC step, before any upload.
 #                     Default false.
 #
-# Version: v1.4.0
+# Version: v1.4.1
 
 name: Build and deploy to R2 or B2
 
@@ -503,14 +503,32 @@ jobs:
           else
             echo "changed=false" >> "$GITHUB_OUTPUT"
           fi
+          # Every file of the site is in place when the upload succeeded, or
+          # when only deletions failed or were stopped by the 5% limit. The R2
+          # uploader does not count failed deletions apart, so any failure
+          # there counts as a file that is missing. A build with dev_limit has
+          # fewer pages than the redirect table, which is built from the whole
+          # export, so it has to succeed.
+          COMPLETE=false
+          if [ "$STATUS" -eq 0 ]; then
+            COMPLETE=true
+          elif [ -n "$SUMMARY" ] && [ -z "${{ inputs.dev_limit }}" ]; then
+            FAILED=$(echo "$SUMMARY" | grep -oE ' failed=[0-9]+' | cut -d= -f2 || true)
+            DELETE_FAILED=$(echo "$SUMMARY" | grep -oE ' delete_failed=[0-9]+' | cut -d= -f2 || true)
+            [ "${FAILED:-1}" -eq "${DELETE_FAILED:-0}" ] && COMPLETE=true
+          fi
+          echo "complete=$COMPLETE" >> "$GITHUB_OUTPUT"
           echo "summary_line=$SUMMARY" >> "$GITHUB_OUTPUT"
           exit "$STATUS"
 
       - name: Upload the redirect table
-        # Runs only after the site upload has succeeded. On an export without
+        # Runs once every file of the site is uploaded, also when old files
+        # could not be deleted: the run then ends as failed, but the pages
+        # that the table points to are live. On an export without
         # former codes the table is empty and the upload is skipped. The token
         # needs the Workers KV Storage edit permission. The namespace ids
         # match deploy/worker/wrangler.toml.
+        if: ${{ !cancelled() && steps.upload.outputs.complete == 'true' }}
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -613,4 +631,4 @@ jobs:
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 
-# Version: v1.4.0 (authority exports to the manifests bucket; redirect table for retired entity, place and description codes)
+# Version: v1.4.1 (authority exports to the manifests bucket; redirect table for retired entity, place and description codes)
