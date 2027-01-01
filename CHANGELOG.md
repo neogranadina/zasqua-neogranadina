@@ -2,6 +2,24 @@
 
 All notable changes to Zasqua — the Neogranadina archive at [zasqua.org](https://zasqua.org) — are documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). This is the **instance** changelog (the deployed site); the publishing engine has its own changelog at [`@ucsb-ampl/zasqua`](https://github.com/UCSB-AMPLab/zasqua).
 
+## [1.4.1] — 2027-01-01
+
+Updated to the Zasqua engine 1.8.1, which corrects the filters, counts and waits in the search page and in the entities and places explorers. When Backblaze refuses to delete some files during a site deploy, the deploy now tries again before it fails.
+
+### Changed
+
+- **Updated to the Zasqua engine 1.8.1** (from 1.8.0), pinned in `package-lock.json`. See the [engine changelog](https://github.com/UCSB-AMPLab/zasqua/blob/main/CHANGELOG.md). The METS records at manifests.zasqua.org keep their dates as they are until they are generated again.
+
+### Fixed
+
+- **Entities explorer.** The filters "Primary function" and "Date" are applied to the graph as well as the list. A filter chosen after "Person" no longer takes over ten seconds. "Filter by explorer view" works together with the other filters, and "View all" opens the list of functions.
+- **Filter counts on a page opened from a link.** When the link already had a search or a filter, the other filters could have a count of 0 or be missing.
+- **Links to a decade.** The two halves of the 1700s have their own address, and the link to a decade whose first year has no records opens that decade.
+- **Versions of Hugo and Pagefind in the colophon.** It gave 0.160 and 1.5.2; the site is built with 0.172 and 1.6.0.
+- **Refused deletions are tried again.** When Backblaze refused a deletion because it was getting too many requests, `deploy/upload-to-b2.py` counted it as failed and moved on, so 4 refusals in 125,313 made a whole deploy fail. It now sends the failed deletions again, ten at a time, in up to three passes, unless more than 1,000 have failed.
+- **The redirect table is uploaded once the whole site is.** The deploy workflow skipped it when old files could not be deleted or the 5% limit stopped the deletions, although every new page was live. The run still fails in those cases.
+- **Copying one bucket to another respects `--no-delete`, and deletes nothing when a copy fails.** `deploy/upload-to-b2.py --copy-from` used to delete the files missing from the source in both cases.
+
 ## [1.4.0] — 2026-12-26
 
 Updated to the Zasqua engine 1.8.0. Description pages now show every role a person has in a document, with the name as written, and descriptions can be found by the names of the people linked to them. The site is ready to show relations between people and links between descriptions once they are in the export Fisqua publishes.
